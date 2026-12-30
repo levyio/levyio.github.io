@@ -76,7 +76,7 @@
     released = end;
   }
 
-  function draw(tms) {
+  function advance(tms, paint) {
     var t = tms * 0.001;
     var k = Math.floor(t / PHASE_S);
     var a = MODES[k % MODES.length], b = MODES[(k + 1) % MODES.length];
@@ -89,18 +89,20 @@
 
     loosen(k, into);
 
-    // charcoal on paper: in storms the marks linger (each grain draws its
-    // stroke); in calm the paper reabsorbs them — unless the ink is set
-    // to hold forever, and the page becomes a drawing that only deepens
-    var breathNorm = (breath - 0.12) / 0.88;
-    var fade = inkMode === 2 ? 0
-             : inkMode === 1 ? 0.012
-             : 0.16 - 0.14 * breathNorm;
-    if (fade > 0) {
-      x.fillStyle = "rgba(233,230,223," + fade.toFixed(3) + ")";
-      x.fillRect(0, 0, W, H);
+    if (paint) {
+      // charcoal on paper: in storms the marks linger (each grain draws its
+      // stroke); in calm the paper reabsorbs them — unless the ink is set
+      // to hold forever, and the page becomes a drawing that only deepens
+      var breathNorm = (breath - 0.12) / 0.88;
+      var fade = inkMode === 2 ? 0
+               : inkMode === 1 ? 0.012
+               : 0.16 - 0.14 * breathNorm;
+      if (fade > 0) {
+        x.fillStyle = "rgba(233,230,223," + fade.toFixed(3) + ")";
+        x.fillRect(0, 0, W, H);
+      }
+      x.fillStyle = "rgba(22,20,26,0.95)";
     }
-    x.fillStyle = "rgba(22,20,26,0.95)";
     var PI = Math.PI;
     var am = a[0] * PI, an = a[1] * PI, bm = b[0] * PI, bn = b[1] * PI;
     for (var i = 0; i < N; i++) {
@@ -129,7 +131,7 @@
       py[i] = v + vy[i];
       if (px[i] < 0) px[i] += 1; else if (px[i] > 1) px[i] -= 1;
       if (py[i] < 0) py[i] += 1; else if (py[i] > 1) py[i] -= 1;
-      x.fillRect(px[i] * W, py[i] * H, 1.7, 1.7);
+      if (paint) x.fillRect(px[i] * W, py[i] * H, 1.7, 1.7);
     }
   }
 
@@ -138,13 +140,19 @@
   var frame = null, last = null, elapsed = 0;
 
   // Bound painting on high refresh displays. Never replay hidden frames.
-  var lastStep = -1;
+  var lastStep = -1, lastDraw = 0;
   function tick(now) {
     if (last !== null) elapsed += now - last;
     last = now;
     var step = Math.floor(elapsed * 60 / 1000 + 0.01);
     if (step > lastStep) {
-      draw(elapsed);
+      // When a display is slow, integrate between paints. Limit the extra
+      // work to two unpainted steps and discard any longer backlog.
+      var gap = elapsed - lastDraw;
+      var steps = Math.min(3, Math.max(1, Math.round(gap * 30 / 1000)));
+      for (var n = 1; n < steps; n++) advance(lastDraw + gap * n / steps, false);
+      advance(elapsed, true);
+      lastDraw = elapsed;
       lastStep = step;
     }
     frame = requestAnimationFrame(tick);
